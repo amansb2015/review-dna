@@ -1,0 +1,33 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables
+.env
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Raw dataset
+data/raw/*.json
+data/raw/*.jsonl
+
+# Generated datasets
+data/processed/*.csv
+
+# Trained models
+models/*.joblib
+models/*.pkl
+
+# IDE files
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

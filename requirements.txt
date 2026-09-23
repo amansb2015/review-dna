@@ -1,0 +1,10 @@
+sentence-transformers
+scikit-learn
+pandas
+numpy
+joblib
+fastapi
+uvicorn
+python-dotenv
+streamlit
+requests
