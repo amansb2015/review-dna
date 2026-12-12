@@ -545,13 +545,13 @@ These comparisons help explain unusual characteristics without presenting them a
 
 The dashboard presents the business-level anomaly assessment, including the anomaly score, review statistics and model decision.
 
-![Review DNA Dashboard](assets/review-dna-dashboard.webp)
+![Review DNA Dashboard](assets/review-dna-dashboard.webp.png)
 
 **Feature Analysis**
 
 Detailed feature breakdown across review behaviour, rating patterns, text similarity and data coverage.
 
-![Review DNA Feature Analysis](assets/review-dna-feature-analysis.webp)
+![Feature Analysis](assets/review-dna-feature-analysis.webp.png)
 
 ### Dashboard Capabilities
 
