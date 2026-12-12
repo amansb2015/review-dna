@@ -1,124 +1,72 @@
+"""Artifact loading and neutral, training-reference explanations."""
+from __future__ import annotations
+
+from pathlib import Path
+
 import joblib
 import pandas as pd
 
+from src.feature_engine import FEATURE_COLUMNS
+from src.modeling import model_matrix
 
-FEATURE_PATH = "data/processed/business_features.csv"
-MODEL_PATH = "models/anomaly_model.joblib"
-SCALER_PATH = "models/scaler.joblib"
-
-
-FEATURE_COLUMNS = [
-    "review_count",
-    "unique_reviewers",
-    "reviewer_diversity",
-    "average_rating",
-    "five_star_ratio",
-    "four_star_ratio",
-    "three_star_ratio",
-    "two_star_ratio",
-    "one_star_ratio",
-    "text_review_count",
-    "average_text_length",
-    "semantic_similarity",
-    "high_similarity_ratio",
-    "max_daily_ratio"
-]
+DISCLAIMER = "Unusual review activity is a signal to look closer, not evidence of fake reviews."
+DISPLAY_FEATURES = ["review_count", "unique_reviewers", "reviewer_diversity", "average_rating",
+                    "rating_std", "five_star_ratio", "four_star_ratio", "three_star_ratio",
+                    "two_star_ratio", "text_review_count", "average_text_length",
+                    "semantic_similarity", "high_similarity_ratio", "texts_embedded",
+                    "similarity_pairs_evaluated", "max_daily_ratio", "timestamp_coverage",
+                    "reviewer_id_coverage", "text_coverage"]
 
 
-# ============================================================
-# LOAD DATA AND MODELS
-# ============================================================
+class Analyzer:
+    def __init__(self, features_path: Path, model_path: Path):
+        if not features_path.is_file() or not model_path.is_file():
+            raise FileNotFoundError("Required feature or model artifact is missing")
+        self.frame = pd.read_csv(features_path, dtype={"business_id": str})
+        if "business_id" not in self.frame:
+            raise ValueError("Feature file is missing business_id")
+        self.frame["business_id"] = self.frame["business_id"].astype(str).str.strip()
+        self.bundle = joblib.load(model_path)
+        if self.bundle.get("feature_columns") != FEATURE_COLUMNS:
+            raise ValueError("Model feature schema does not match the feature dataset")
+        missing = [c for c in FEATURE_COLUMNS if c not in self.frame]
+        if missing:
+            raise ValueError("Feature file is missing: " + ", ".join(missing))
+        self.reference = pd.DataFrame(self.bundle["training_reference"])
 
-df = pd.read_csv(FEATURE_PATH)
+    def _score_frame(self, frame: pd.DataFrame):
+        matrix = model_matrix(frame)
+        model = self.bundle["model"]
+        return model.decision_function(matrix)
 
-# Make sure business IDs are always treated as strings
-df["business_id"] = df["business_id"].astype(str).str.strip()
+    def analyze_business(self, business_id: str):
+        business_id = str(business_id).strip()
+        matches = self.frame[self.frame["business_id"] == business_id]
+        if not business_id or matches.empty:
+            return None
+        row = matches.iloc[0]
+        scores = self._score_frame(matches)
+        deviations = []
+        for name in DISPLAY_FEATURES:
+            value = float(row[name]) if pd.notna(row[name]) else 0.0
+            ref = pd.to_numeric(self.reference.get(name, pd.Series(dtype=float)), errors="coerce").dropna()
+            percentile = float((ref <= value).mean() * 100) if len(ref) else None
+            if percentile is not None and (percentile <= 5 or percentile >= 95):
+                direction = "higher" if percentile >= 95 else "lower"
+                deviations.append({"feature": name, "value": value, "training_percentile": round(percentile, 1),
+                                   "description": f"{name.replace('_', ' ').capitalize()} is {direction} than most businesses in the training reference population."})
+        profile = {name: (int(row[name]) if name in ("review_count", "unique_reviewers", "text_review_count", "texts_embedded", "similarity_pairs_evaluated") else float(row[name]) if pd.notna(row[name]) else 0.0)
+                   for name in DISPLAY_FEATURES if name in row.index}
+        return {"business_id": business_id, "flagged": bool(scores[0] < self.bundle["threshold"]),
+                "anomaly_score": float(scores[0]), "threshold": float(self.bundle["threshold"]),
+                "features": profile, "statistical_deviations": deviations, "disclaimer": DISCLAIMER}
 
-model = joblib.load(MODEL_PATH)
-scaler = joblib.load(SCALER_PATH)
-
-
-# ============================================================
-# ANALYZE BUSINESS
-# ============================================================
-
-def analyze_business(business_id):
-
-    # Convert API input to a clean string
-    business_id = str(business_id).strip()
-
-    business = df[
-        df["business_id"] == business_id
-    ]
-
-    if business.empty:
-        return None
-
-    row = business.iloc[0]
-
-    X = business[FEATURE_COLUMNS].fillna(0)
-
-    X_scaled = scaler.transform(X)
-
-    anomaly_score = model.decision_function(
-        X_scaled
-    )[0]
-
-    prediction = model.predict(
-        X_scaled
-    )[0]
-
-    return {
-
-        "business_id": business_id,
-
-        "review_count": int(
-            row["review_count"]
-        ),
-
-        "unique_reviewers": int(
-            row["unique_reviewers"]
-        ),
-
-        "reviewer_diversity": round(
-            row["reviewer_diversity"],
-            3
-        ),
-
-        "average_rating": round(
-            row["average_rating"],
-            2
-        ),
-
-        "five_star_ratio": round(
-            row["five_star_ratio"],
-            3
-        ),
-
-        "average_text_length": round(
-            row["average_text_length"],
-            2
-        ),
-
-        "semantic_similarity": round(
-            row["semantic_similarity"],
-            3
-        ),
-
-        "high_similarity_ratio": round(
-            row["high_similarity_ratio"],
-            3
-        ),
-
-        "max_daily_ratio": round(
-            row["max_daily_ratio"],
-            3
-        ),
-
-        "anomaly_score": round(
-            float(anomaly_score),
-            4
-        ),
-
-        "anomaly": bool(prediction == -1)
-    }
+    def top_businesses(self, limit: int = 20):
+        limit = max(1, min(int(limit), 100))
+        scores = self._score_frame(self.frame)
+        result = self.frame[["business_id"]].copy()
+        result["anomaly_score"] = scores
+        result["flagged"] = scores < self.bundle["threshold"]
+        result = result.sort_values("anomaly_score").head(limit)
+        return [{"business_id": str(r.business_id), "anomaly_score": float(r.anomaly_score), "flagged": bool(r.flagged)}
+                for r in result.itertuples(index=False)]
