@@ -1,10 +1,12 @@
-sentence-transformers
-scikit-learn
-pandas
-numpy
-joblib
-fastapi
-uvicorn
-python-dotenv
-streamlit
-requests
+# Runtime versions present in the development environment (Python 3.14.4).
+numpy==2.5.3
+pandas==3.0.6
+scipy==1.18.1
+scikit-learn==1.9.1
+joblib==1.6.0
+sentence-transformers==6.1.0
+fastapi==0.141.1
+pydantic==2.13.5
+uvicorn==0.53.0
+streamlit==1.64.0
+requests==2.34.2

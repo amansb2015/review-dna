@@ -16,6 +16,8 @@ data/raw/*.jsonl
 
 # Generated datasets
 data/processed/*.csv
+data/processed/stability.json
+data/processed/training_summary.json
 
 # Trained models
 models/*.joblib
@@ -31,3 +33,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Generated audit and evaluation outputs
+data/processed/*.json
